@@ -1,0 +1,11 @@
+# Telethon sessiya va vaqtinchalik fayllar — hech qachon git'ga tushmasin
+session.session
+session.session-journal
+*.session
+login_pending.json
+ads_cache.json
+media/
+__pycache__/
+*.pyc
+.env
+venv/
