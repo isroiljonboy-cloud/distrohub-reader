@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request, send_file
 from telethon import TelegramClient
+from telethon.errors import SessionPasswordNeededError
 from telethon.sessions import StringSession
 
 app = Flask(__name__)
@@ -244,6 +245,7 @@ def index():
 </form>
 <form method="post" action="/login/confirm">
   <label>Kod: <input name="code" required></label>
+  <label>Ikki bosqichli parol (agar yoqilgan bo'lsa): <input name="password" type="password"></label>
   <button type="submit">Tasdiqlash</button>
 </form>
 <p><a href="/ads">/ads</a> — e'lonlar JSON (token kerak)</p>
@@ -285,6 +287,7 @@ def login_start():
 @app.route("/login/confirm", methods=["POST"])
 def login_confirm():
     code = request.form.get("code", "").strip()
+    password = request.form.get("password", "")
     pending = _load_json(PENDING_FILE, {})
     phone = pending.get("phone") or PHONE
     phone_code_hash = pending.get("phone_code_hash")
@@ -295,7 +298,14 @@ def login_confirm():
         client = _client()
         await client.connect()
         try:
-            await client.sign_in(phone, code, phone_code_hash=phone_code_hash)
+            try:
+                await client.sign_in(phone, code, phone_code_hash=phone_code_hash)
+            except SessionPasswordNeededError:
+                if not password:
+                    raise RuntimeError(
+                        "Ikki bosqichli parol kerak — parolni ham yozib qayta yuboring"
+                    )
+                await client.sign_in(password=password)
             me = await client.get_me()
             session_str = client.session.save()
             return me, session_str
