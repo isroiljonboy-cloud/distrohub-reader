@@ -106,19 +106,20 @@ def _prune_media():
             pass
 
 
-def _session():
-    """Sessiya stringi env var orqali beriladi (Render diski vaqtincha).
-    Login paytida bo'sh StringSession ishlatiladi — save() tayyor
-    sessiya stringini qaytaradi (fayl sessiyasida save() None beradi)."""
-    if TELETHON_SESSION:
-        return StringSession(TELETHON_SESSION)
-    return StringSession()
-
-
-def _client():
+def _client(session_str=None):
+    """TelegramClient yaratadi. Sessiya stringi env var orqali beriladi
+    (Render diski vaqtincha). Login paytida kod so'ralgan sessiyaning
+    o'zi ishlatilishi shart — Telegram kodni o'sha sessiyaga bog'laydi,
+    boshqa sessiyada kod "muddati o'tgan" deb chiqadi."""
     if not API_ID or not API_HASH:
         raise RuntimeError("API_ID va API_HASH env var lar sozlanmagan")
-    return TelegramClient(_session(), int(API_ID), API_HASH)
+    if session_str:
+        session = StringSession(session_str)
+    elif TELETHON_SESSION:
+        session = StringSession(TELETHON_SESSION)
+    else:
+        session = StringSession()
+    return TelegramClient(session, int(API_ID), API_HASH)
 
 
 async def _fetch_ads():
@@ -273,15 +274,22 @@ def login_start():
         await client.connect()
         try:
             sent = await client.send_code_request(phone)
-            return sent.phone_code_hash
+            return sent.phone_code_hash, client.session.save()
         finally:
             await client.disconnect()
 
     try:
-        phone_code_hash = asyncio.run(_send())
+        phone_code_hash, pending_session = asyncio.run(_send())
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "error": str(exc)}), 500
-    _save_json(PENDING_FILE, {"phone": phone, "phone_code_hash": phone_code_hash})
+    _save_json(
+        PENDING_FILE,
+        {
+            "phone": phone,
+            "phone_code_hash": phone_code_hash,
+            "session": pending_session,
+        },
+    )
     return jsonify({"ok": True, "message": "Kod Telegram'ga yuborildi. /login/confirm ga kodni yuboring."})
 
 
@@ -292,11 +300,12 @@ def login_confirm():
     pending = _load_json(PENDING_FILE, {})
     phone = pending.get("phone") or PHONE
     phone_code_hash = pending.get("phone_code_hash")
+    pending_session = pending.get("session")
     if not code or not phone_code_hash:
         return jsonify({"ok": False, "error": "avval /login/start orqali kod so'rang"}), 400
 
     async def _confirm():
-        client = _client()
+        client = _client(pending_session)
         await client.connect()
         try:
             try:
