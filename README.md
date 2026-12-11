@@ -6,6 +6,17 @@ Telegram'dagi uchta guruhdan e'lonlarni o'qib beradigan kichik servis:
 - @dillerlar_uz
 - @distribyutor_uzbekistan
 
+Shuningdek, ish vakansiyalari manbalaridan `GET /job-ads` orqali
+e'lonlar beriladi (standart ro'yxat kodda, `JOB_SOURCES` env var
+bilan almashtiriladi): @BOR_ISH, @Andijon_Asaka_ish,
+@ISH_BOR_KERAK_TOSHKENT_ISHCHI, @ishlar_kerak_bormi1,
+@kunlik_ishlar_bormi, @andijonda_ish_bor_vodiy,
+@andijonda_namanganda_fargonada, @ishlar_bormi_kerak,
+@andijon_namangan_fargona_bor. Format `/ads` bilan bir xil.
+`GET /dialogs` hisob dialoglari ro'yxatini (sarlavha, username, tur,
+o'qilmaganlar soni) beradi — xabarlar mazmuni chiqarilmaydi.
+Ikkala endpoint ham `ADS_TOKEN` bilan himoyalangan.
+
 Ilova **faqat o'qiydi** — foydalanuvchi hisobidan hech qachon xabar
 yubormaydi, guruhlarga yozmaydi. E'lonlar `GET /ads` orqali JSON
 sifatida beriladi; Mosi ularni olib, qulay matn bilan qayta yozib
@@ -20,7 +31,7 @@ postga `send-photo` bilan ilova qiladi.
   `dillerlar_uz_12345.jpg`). Video va hujjatlar yuklanmaydi.
 - Matnsiz, faqat rasmlik e'lonlar ham saqlanadi — ularning `text`
   maydoni `null` bo'ladi, rasmi esa `photo_url` da beriladi.
-- `media/` da ko'pi bilan **100 ta rasm** saqlanadi; oshib ketsa eng
+- `media/` da ko'pi bilan **300 ta rasm** saqlanadi; oshib ketsa eng
   eski rasmlar avtomatik o'chiriladi.
 - Har bir e'lonning `photo_url` maydoni bor: rasmi bo'lsa, to'liq URL
   (masalan `https://.../media/dillerlar_uz_12345.jpg?token=...`),

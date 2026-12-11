@@ -1,18 +1,21 @@
 """DistroHub Reader — Telegram guruhlardan e'lon yig'uvchi kichik servis.
 
 Faqat O'QIYDI: bu ilova foydalanuvchi hisobidan hech qachon xabar
-yubormaydi, guruhlarga yozmaydi, hech narsani o'zgartirmaydi. U faqat
-uchta guruhdan (@diller_distribyutor_uz, @dillerlar_uz,
+yubormaydi, guruhlarga yozmaydi, hech narsani o'zgartirmaydi. U
+uchta DistroHub guruhidan (@diller_distribyutor_uz, @dillerlar_uz,
 @distribyutor_uzbekistan) so'nggi xabarlarni o'qib, ularni
-GET /ads orqali JSON sifatida beradi. Rasmi bor e'lonlarning rasmi
-(media/ papkaga yuklanadi va GET /media orqali beriladi; faqat
-eng katta o'lcham olinadi, video/hujjatlar o'tkazib yuboriladi).
-/ads ni Mosi (yoki boshqa xizmat) chaqirib, e'lonlarni qayta yozib
-@distro_hub kanalga joylaydi — rasmi bo'lsa, uni ham ilova qiladi.
+GET /ads orqali, ish vakansiyalari manbalaridan (JOB_SOURCES)
+GET /job-ads orqali JSON sifatida beradi. Rasmi bor e'lonlarning
+rasmi media/ papkaga yuklanadi va GET /media orqali beriladi; faqat
+eng katta o'lcham olinadi, video/hujjatlar o'tkazib yuboriladi.
+GET /dialogs hisob dialoglari ro'yxatini (sarlavha/username/tur)
+beradi — shaxsiy yozishmalar mazmuni chiqarilmaydi.
 
 Kirish ma'lumotlari faqat muhit o'zgaruvchilaridan (env var) olinadi:
   API_ID, API_HASH, PHONE, ADS_TOKEN, TELETHON_SESSION (ixtiyoriy),
-  SKIP_PHOTO_GROUPS (ixtiyoriy — rasm yuklanmaydigan guruhlar).
+  SKIP_PHOTO_GROUPS (ixtiyoriy — rasm yuklanmaydigan guruhlar),
+  JOB_SOURCES (ixtiyoriy — ish manbalari, vergul bilan; bo'lmasa
+  kodda yozilgan ro'yxat ishlatiladi).
 Hech qanday haqiqiy qiymat bu faylda yozilmaydi.
 
 Ishga tushirish (lokal):  pip install -r requirements.txt
@@ -39,15 +42,38 @@ GROUPS = [
     "@distribyutor_uzbekistan",
 ]
 
+# Ish vakansiyalari manbalari (kanallar va ochiq supergrouplar).
+# JOB_SOURCES env var bilan almashtirish mumkin (vergul bilan ajratilgan
+# username'lar, @ bilan yoki @siz).
+DEFAULT_JOB_SOURCES = [
+    "@BOR_ISH",
+    "@Andijon_Asaka_ish",
+    "@ISH_BOR_KERAK_TOSHKENT_ISHCHI",
+    "@ishlar_kerak_bormi1",
+    "@kunlik_ishlar_bormi",
+    "@andijonda_ish_bor_vodiy",
+    "@andijonda_namanganda_fargonada",
+    "@ishlar_bormi_kerak",
+    "@andijon_namangan_fargona_bor",
+]
+JOB_SOURCES = [
+    "@" + s.strip().lstrip("@")
+    for s in os.environ.get("JOB_SOURCES", "").split(",")
+    if s.strip()
+] or DEFAULT_JOB_SOURCES
+
 # Har bir guruhdan bir poll da o'qiladigan xabarlar soni.
 MESSAGES_PER_GROUP = 50
 # Saqlanadigan e'lonlar soni (eng yangilari).
 MAX_STORED_ADS = 300
+# Ish e'lonlari keshi (9 manba x 50 xabar sig'ishi uchun kattaroq).
+MAX_STORED_JOB_ADS = 600
 # Saqlanadigan rasmlar soni (eng yangilari); oshib ketsa eng eskilari o'chadi.
-MAX_PHOTOS = 100
+MAX_PHOTOS = 300
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(BASE_DIR, "ads_cache.json")
+JOB_STATE_FILE = os.path.join(BASE_DIR, "job_ads_cache.json")
 PENDING_FILE = os.path.join(BASE_DIR, "login_pending.json")
 SESSION_FILE = os.path.join(BASE_DIR, "session.session")
 MEDIA_DIR = os.path.join(BASE_DIR, "media")
@@ -122,21 +148,22 @@ def _client(session_str=None):
     return TelegramClient(session, int(API_ID), API_HASH)
 
 
-async def _fetch_ads():
-    """Uchta guruhdan so'nggi xabarlarni o'qib, yangilarini keshga qo'shadi.
-    Faqat o'qiydi — hech narsa yubormaydi.
+async def _fetch_from(sources, state_file, max_stored):
+    """Berilgan manbalardan so'nggi xabarlarni o'qib, yangilarini
+    keshga qo'shadi. Faqat o'qiydi — hech narsa yubormaydi.
     Rasmi bor xabarlarning rasmi (eng katta o'lcham) media/ ga yuklanadi;
     video/hujjatlar o'tkazib yuboriladi. Matnsiz, faqat rasmlik xabarlar
-    ham e'lon sifatida saqlanadi (text = null)."""
+    ham e'lon sifatida saqlanadi (text = null). Bir manba xatosi
+    qolganlarini to'xtatmaydi — errors ro'yxatiga yoziladi."""
     client = _client()
     await client.connect()
     try:
         if not await client.is_user_authorized():
             return {"authorized": False, "ads": [], "error": "not_authorized"}
-        cache = _load_json(STATE_FILE, {"ads": []})
+        cache = _load_json(state_file, {"ads": []})
         seen = {(a["group"], a["message_id"]) for a in cache["ads"]}
         new_ads = []
-        for group in GROUPS:
+        for group in sources:
             group_name = group.lstrip("@").lower()
             skip_photo = group_name in SKIP_PHOTO_GROUPS
             try:
@@ -186,12 +213,50 @@ async def _fetch_ads():
                 real_ads + cache["ads"],
                 key=lambda a: a.get("date") or "",
                 reverse=True,
-            )[:MAX_STORED_ADS]
+            )[:max_stored]
             cache["updated_at"] = datetime.now(timezone.utc).isoformat()
-            _save_json(STATE_FILE, cache)
+            _save_json(state_file, cache)
         _prune_media()
         return {"authorized": True, "ads": cache["ads"], "new": len(real_ads),
                 "errors": [a for a in new_ads if "error" in a]}
+    finally:
+        await client.disconnect()
+
+
+async def _fetch_ads():
+    return await _fetch_from(GROUPS, STATE_FILE, MAX_STORED_ADS)
+
+
+async def _fetch_job_ads():
+    return await _fetch_from(JOB_SOURCES, JOB_STATE_FILE, MAX_STORED_JOB_ADS)
+
+
+async def _fetch_dialogs():
+    """Hisob dialoglari ro'yxati: sarlavha, username, tur, o'qilmaganlar.
+    Xabarlar mazmuni chiqarilmaydi."""
+    client = _client()
+    await client.connect()
+    try:
+        if not await client.is_user_authorized():
+            return {"authorized": False, "dialogs": []}
+        dialogs = []
+        async for dialog in client.iter_dialogs(limit=200):
+            entity = dialog.entity
+            if dialog.is_user:
+                dtype = "user"
+            elif getattr(entity, "megagroup", False):
+                dtype = "supergroup"
+            elif dialog.is_channel:
+                dtype = "channel"
+            else:
+                dtype = "group"
+            dialogs.append({
+                "title": dialog.title or dialog.name,
+                "username": getattr(entity, "username", None),
+                "type": dtype,
+                "unread_count": dialog.unread_count,
+            })
+        return {"authorized": True, "dialogs": dialogs}
     finally:
         await client.disconnect()
 
@@ -250,7 +315,9 @@ def index():
   <label>Ikki bosqichli parol (agar yoqilgan bo'lsa): <input name="password" type="password"></label>
   <button type="submit">Tasdiqlash</button>
 </form>
-<p><a href="/ads">/ads</a> — e'lonlar JSON (token kerak)</p>
+<p><a href="/ads">/ads</a> — DistroHub e'lonlari JSON (token kerak)</p>
+<p><a href="/job-ads">/job-ads</a> — ish vakansiyalari JSON (token kerak)</p>
+<p><a href="/dialogs">/dialogs</a> — dialoglar ro'yxati (token kerak)</p>
 </body></html>"""
 
 
@@ -343,13 +410,16 @@ qo'ying va servisni qayta deploy qiling (README.md 5-qadam).</p>
 </body></html>"""
 
 
-@app.route("/ads")
-def ads():
+def _check_token():
     token = request.args.get("token", "")
-    if not ADS_TOKEN or token != ADS_TOKEN:
+    return bool(ADS_TOKEN) and token == ADS_TOKEN
+
+
+def _ads_response(fetch_fn):
+    if not _check_token():
         return jsonify({"ok": False, "error": "forbidden"}), 403
     try:
-        result = asyncio.run(_fetch_ads())
+        result = asyncio.run(fetch_fn())
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "error": str(exc)}), 500
     if not result.get("authorized"):
@@ -359,6 +429,31 @@ def ads():
                     "count": len(result["ads"]), "new": result.get("new", 0),
                     "errors": result.get("errors", []),
                     "ads": _public_ads(result["ads"])})
+
+
+@app.route("/ads")
+def ads():
+    return _ads_response(_fetch_ads)
+
+
+@app.route("/job-ads")
+def job_ads():
+    return _ads_response(_fetch_job_ads)
+
+
+@app.route("/dialogs")
+def dialogs():
+    if not _check_token():
+        return jsonify({"ok": False, "error": "forbidden"}), 403
+    try:
+        result = asyncio.run(_fetch_dialogs())
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    if not result.get("authorized"):
+        return jsonify({"ok": False, "error": "not_authorized",
+                        "hint": "avval / sahifasidan login qiling"}), 401
+    return jsonify({"ok": True, "count": len(result["dialogs"]),
+                    "dialogs": result["dialogs"]})
 
 
 @app.route("/media/<filename>")
