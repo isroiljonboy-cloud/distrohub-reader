@@ -107,11 +107,12 @@ def _prune_media():
 
 
 def _session():
-    """Render'da disk vaqtincha bo'lgani uchun sessiya stringi env var
-    orqali berilsa, o'sha ishlatiladi; bo'lmasa lokal sessiya fayli."""
+    """Sessiya stringi env var orqali beriladi (Render diski vaqtincha).
+    Login paytida bo'sh StringSession ishlatiladi — save() tayyor
+    sessiya stringini qaytaradi (fayl sessiyasida save() None beradi)."""
     if TELETHON_SESSION:
         return StringSession(TELETHON_SESSION)
-    return SESSION_FILE
+    return StringSession()
 
 
 def _client():
