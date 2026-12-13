@@ -62,6 +62,21 @@ JOB_SOURCES = [
     if s.strip()
 ] or DEFAULT_JOB_SOURCES
 
+# Maktab maslahatchisi suhbatiga tayyorgarlik manbalari: yangi biletlar
+# va savollar shu guruh/kanallarda chiqadi. MASLAHATCHI_SOURCES env var
+# bilan almashtirish mumkin. Hisob a'zo bo'lmagan manba errors ga tushadi,
+# qolganlari baribir o'qiladi.
+DEFAULT_MASLAHATCHI_SOURCES = [
+    "@maktabmaslahatchilariUz",
+    "@Maktabmaslahatchilaritest",
+    "@maktabmaslahatchisiuz",
+]
+MASLAHATCHI_SOURCES = [
+    "@" + s.strip().lstrip("@")
+    for s in os.environ.get("MASLAHATCHI_SOURCES", "").split(",")
+    if s.strip()
+] or DEFAULT_MASLAHATCHI_SOURCES
+
 # Har bir guruhdan bir poll da o'qiladigan xabarlar soni.
 MESSAGES_PER_GROUP = 50
 # Saqlanadigan e'lonlar soni (eng yangilari).
@@ -74,6 +89,7 @@ MAX_PHOTOS = 300
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(BASE_DIR, "ads_cache.json")
 JOB_STATE_FILE = os.path.join(BASE_DIR, "job_ads_cache.json")
+MASLAHATCHI_STATE_FILE = os.path.join(BASE_DIR, "maslahatchi_cache.json")
 PENDING_FILE = os.path.join(BASE_DIR, "login_pending.json")
 SESSION_FILE = os.path.join(BASE_DIR, "session.session")
 MEDIA_DIR = os.path.join(BASE_DIR, "media")
@@ -229,6 +245,12 @@ async def _fetch_ads():
 
 async def _fetch_job_ads():
     return await _fetch_from(JOB_SOURCES, JOB_STATE_FILE, MAX_STORED_JOB_ADS)
+
+
+async def _fetch_maslahatchi():
+    return await _fetch_from(
+        MASLAHATCHI_SOURCES, MASLAHATCHI_STATE_FILE, MAX_STORED_ADS
+    )
 
 
 async def _fetch_dialogs():
@@ -439,6 +461,11 @@ def ads():
 @app.route("/job-ads")
 def job_ads():
     return _ads_response(_fetch_job_ads)
+
+
+@app.route("/maslahatchi")
+def maslahatchi():
+    return _ads_response(_fetch_maslahatchi)
 
 
 @app.route("/dialogs")
